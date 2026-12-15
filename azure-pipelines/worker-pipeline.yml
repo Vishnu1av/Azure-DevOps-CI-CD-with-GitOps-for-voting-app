@@ -39,6 +39,7 @@ variables:
         tags: |
           $(tag)
           - stage: Build
+- stage: Push
   displayName: Push
   jobs:
   - job: Push
