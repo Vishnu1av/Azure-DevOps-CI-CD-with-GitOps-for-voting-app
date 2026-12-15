@@ -1,92 +1,57 @@
-# Update the variables below for your Azure DevOps organization.
+# Docker
+# Build and push an image to Azure Container Registry
+# https://docs.microsoft.com/azure/devops/pipelines/languages/docker
+
 trigger:
-  branches:
-    include:
-      - main
   paths:
     include:
-      - worker/**
-      - azure-pipelines/worker-pipeline.yml
+      - worker/*
 
-pr: none
+resources:
+  - repo: self
 
 variables:
-  agentPool: 'AGENT_POOL'
-  acrServiceConnection: 'ACR_SERVICE_CONNECTION'
-  acrLoginServer: 'ACR_LOGIN_SERVER' # Example: myregistry.azurecr.io
-  imageRepository: 'worker-app'
-  imageTag: '$(Build.BuildId)'
-  imageArchive: '$(Build.ArtifactStagingDirectory)/worker-image.tar'
-  manifestPath: 'kubernetes/worker/deployment.yaml'
-  sourceBranch: 'main'
+  # Container registry service connection established during pipeline creation
+  dockerRegistryServiceConnection: 'YOUR_CREDENTIALS'
+  imageRepository: 'votingapp'
+  containerRegistry: 'YOUR_CONTAINER_REGESTRY'
+  dockerfilePath: '$(Build.SourcesDirectory)/result/Dockerfile'
+  tag: '$(Build.BuildId)'
 
-stages:
+  # Agent VM image name
+  vmImageName: 'ubuntu-latest'
+  stages:
 - stage: Build
-  displayName: Build worker image
+  displayName: Build image
   jobs:
-  - job: BuildImage
+  - job: Build
+    displayName: Build
     pool:
-      name: $(agentPool)
+      vmImage: $(vmImageName)
     steps:
-    - checkout: self
-    - bash: |
-        set -euo pipefail
-        docker build -f "worker/Dockerfile" -t "$(acrLoginServer)/$(imageRepository):$(imageTag)" .
-        mkdir -p "$(Build.ArtifactStagingDirectory)"
-        docker save "$(acrLoginServer)/$(imageRepository):$(imageTag)" -o "$(imageArchive)"
-      displayName: Build and archive Docker image
-    - publish: $(Build.ArtifactStagingDirectory)
-      artifact: worker-image
-
-- stage: Push
-  displayName: Push worker image to ACR
-  dependsOn: Build
-  condition: succeeded()
-  jobs:
-  - job: PushImage
-    pool:
-      name: $(agentPool)
-    steps:
-    - checkout: none
-    - download: current
-      artifact: worker-image
     - task: Docker@2
-      displayName: Login to ACR
+      displayName: Build
       inputs:
-        command: login
-        containerRegistry: $(acrServiceConnection)
-    - bash: |
-        set -euo pipefail
-        docker load -i "$(Pipeline.Workspace)/worker-image/worker-image.tar"
-        docker push "$(acrLoginServer)/$(imageRepository):$(imageTag)"
-        docker logout "$(acrLoginServer)" || true
-      displayName: Load and push image
-
-- stage: Update
-  displayName: Update Kubernetes manifest image tag
-  dependsOn: Push
-  condition: succeeded()
+        command: build
+        repository: $(imageRepository)
+        dockerfile: $(dockerfilePath)
+        containerRegistry: $(dockerRegistryServiceConnection)
+        tags: |
+          $(tag)
+          - stage: Build
+  displayName: Push
   jobs:
-  - job: UpdateManifest
+  - job: Push
+    displayName: Push image
     pool:
-      name: $(agentPool)
+      vmImage: $(vmImageName)
     steps:
-    - checkout: self
-      persistCredentials: true
-      clean: true
-    - bash: |
-        set -euo pipefail
-        chmod +x scripts/update-image-tag.sh
-        # Script arguments: manifest path, full image reference, image tag.
-        ./scripts/update-image-tag.sh "$(manifestPath)" "$(acrLoginServer)/$(imageRepository):$(imageTag)" "$(imageTag)"
-
-        git config user.email "azure-pipelines[bot]@users.noreply"
-        git config user.name "Azure Pipelines"
-        git add "$(manifestPath)"
-        if git diff --cached --quiet; then
-          echo "No manifest change detected. Implement scripts/update-image-tag.sh before using this stage."
-          exit 1
-        fi
-        git commit -m "chore(gitops): update worker image to $(imageTag)"
-        git push origin "HEAD:$(sourceBranch)"
-      displayName: Update manifest and push GitOps commit
+    - task: Docker@2
+      displayName: Push
+      inputs:
+        command: Push
+        repository: $(imageRepository)
+        dockerfile: $(dockerfilePath)
+        containerRegistry: $(dockerRegistryServiceConnection)
+        tags: |
+          $(tag)
