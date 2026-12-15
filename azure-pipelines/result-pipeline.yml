@@ -12,9 +12,9 @@ resources:
 
 variables:
   # Container registry service connection established during pipeline creation
-  dockerRegistryServiceConnection: '816b2ea1-c9e6-4a49-b32e-48aced480532'
+  dockerRegistryServiceConnection: 'YOUR_CREDENTIALS'
   imageRepository: 'votingapp'
-  containerRegistry: 'abhishekazurecicd.azurecr.io'
+  containerRegistry: 'YOUR_CONTAINER_REGESTRY'
   dockerfilePath: '$(Build.SourcesDirectory)/result/Dockerfile'
   tag: '$(Build.BuildId)'
 
