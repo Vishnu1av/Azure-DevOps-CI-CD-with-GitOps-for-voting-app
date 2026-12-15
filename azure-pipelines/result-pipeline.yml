@@ -1,0 +1,92 @@
+# Update the variables below for your Azure DevOps organization.
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - result/**
+      - azure-pipelines/result-pipeline.yml
+
+pr: none
+
+variables:
+  agentPool: 'AGENT_POOL'
+  acrServiceConnection: 'ACR_SERVICE_CONNECTION'
+  acrLoginServer: 'ACR_LOGIN_SERVER' # Example: myregistry.azurecr.io
+  imageRepository: 'result-app'
+  imageTag: '$(Build.BuildId)'
+  imageArchive: '$(Build.ArtifactStagingDirectory)/result-image.tar'
+  manifestPath: 'kubernetes/result/deployment.yaml'
+  sourceBranch: 'main'
+
+stages:
+- stage: Build
+  displayName: Build result image
+  jobs:
+  - job: BuildImage
+    pool:
+      name: $(agentPool)
+    steps:
+    - checkout: self
+    - bash: |
+        set -euo pipefail
+        docker build -f "result/Dockerfile" -t "$(acrLoginServer)/$(imageRepository):$(imageTag)" .
+        mkdir -p "$(Build.ArtifactStagingDirectory)"
+        docker save "$(acrLoginServer)/$(imageRepository):$(imageTag)" -o "$(imageArchive)"
+      displayName: Build and archive Docker image
+    - publish: $(Build.ArtifactStagingDirectory)
+      artifact: result-image
+
+- stage: Push
+  displayName: Push result image to ACR
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - job: PushImage
+    pool:
+      name: $(agentPool)
+    steps:
+    - checkout: none
+    - download: current
+      artifact: result-image
+    - task: Docker@2
+      displayName: Login to ACR
+      inputs:
+        command: login
+        containerRegistry: $(acrServiceConnection)
+    - bash: |
+        set -euo pipefail
+        docker load -i "$(Pipeline.Workspace)/result-image/result-image.tar"
+        docker push "$(acrLoginServer)/$(imageRepository):$(imageTag)"
+        docker logout "$(acrLoginServer)" || true
+      displayName: Load and push image
+
+- stage: Update
+  displayName: Update Kubernetes manifest image tag
+  dependsOn: Push
+  condition: succeeded()
+  jobs:
+  - job: UpdateManifest
+    pool:
+      name: $(agentPool)
+    steps:
+    - checkout: self
+      persistCredentials: true
+      clean: true
+    - bash: |
+        set -euo pipefail
+        chmod +x scripts/update-image-tag.sh
+        # Script arguments: manifest path, full image reference, image tag.
+        ./scripts/update-image-tag.sh "$(manifestPath)" "$(acrLoginServer)/$(imageRepository):$(imageTag)" "$(imageTag)"
+
+        git config user.email "azure-pipelines[bot]@users.noreply"
+        git config user.name "Azure Pipelines"
+        git add "$(manifestPath)"
+        if git diff --cached --quiet; then
+          echo "No manifest change detected. Implement scripts/update-image-tag.sh before using this stage."
+          exit 1
+        fi
+        git commit -m "chore(gitops): update result image to $(imageTag)"
+        git push origin "HEAD:$(sourceBranch)"
+      displayName: Update manifest and push GitOps commit
