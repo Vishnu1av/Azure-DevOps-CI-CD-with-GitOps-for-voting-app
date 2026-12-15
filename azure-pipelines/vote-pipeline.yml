@@ -56,7 +56,7 @@ variables:
         containerRegistry: $(dockerRegistryServiceConnection)
         tags: |
           $(tag)
-          - stage: Update
+- stage: Update
   displayName: Update
   jobs:
   - job: update
