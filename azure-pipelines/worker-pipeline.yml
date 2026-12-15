@@ -56,3 +56,17 @@ variables:
         containerRegistry: $(dockerRegistryServiceConnection)
         tags: |
           $(tag)
+- stage: Update
+  displayName: Update
+  jobs:
+  - job: update
+    displayName: update
+    pool: ShellScript@2
+      displayName: Update
+      inputs:
+        command: Update
+        repository: $(imageRepository)
+        dockerfile: $(dockerfilePath)
+        containerRegistry: $(dockerRegistryServiceConnection)
+        tags: |
+          $(tag)
